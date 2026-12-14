@@ -64,12 +64,13 @@ ensure_signing_identity() {
     local pkcs12_path="$certificate_directory/identity.p12"
     local export_password="translator-local-signing"
     local login_keychain
-    login_keychain="$(security default-keychain -d user 2>/dev/null | tr -d '[:space:]"')"
+    login_keychain="$(security default-keychain -d user 2>/dev/null | head -n 1 | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' || true)"
     local pkcs12_arguments=(-export -out "$pkcs12_path" -inkey "$private_key_path" -in "$certificate_path" -passout "pass:$export_password")
     if openssl pkcs12 -help 2>&1 | grep -q -- -legacy; then
         pkcs12_arguments=(-legacy "${pkcs12_arguments[@]}")
     fi
-    if openssl req -x509 -newkey rsa:2048 -nodes -keyout "$private_key_path" -out "$certificate_path" -days 3650 -config scripts/local-signing.cnf >/dev/null 2>&1 \
+    if [[ -n "$login_keychain" ]] \
+        && openssl req -x509 -newkey rsa:2048 -nodes -keyout "$private_key_path" -out "$certificate_path" -days 3650 -config scripts/local-signing.cnf >/dev/null 2>&1 \
         && openssl pkcs12 "${pkcs12_arguments[@]}" >/dev/null 2>&1 \
         && security import "$pkcs12_path" -k "$login_keychain" -P "$export_password" -T /usr/bin/codesign >/dev/null 2>&1 \
         && security add-trusted-cert -r trustRoot -p codeSign -k "$login_keychain" "$certificate_path" >/dev/null 2>&1 \
@@ -78,7 +79,9 @@ ensure_signing_identity() {
         printf '%s' "$default_signing_identity"
         return
     fi
-    security delete-certificate -c "$default_signing_identity" "$login_keychain" >/dev/null 2>&1 || true
+    if [[ -n "$login_keychain" ]]; then
+        security delete-certificate -c "$default_signing_identity" "$login_keychain" >/dev/null 2>&1 || true
+    fi
     rm -rf "$certificate_directory"
     echo "Warning: could not configure local signing certificate; falling back to ad-hoc signing." >&2
     printf '%s' "-"

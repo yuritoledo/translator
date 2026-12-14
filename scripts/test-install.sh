@@ -42,6 +42,21 @@ case "$(basename "$0")" in
         exit 0
         ;;
     security)
+        record_keychain_flag() {
+            local output_file="$1"
+            shift
+            local expect_keychain=0
+            local argument
+            for argument in "$@"; do
+                if [[ "$expect_keychain" == 1 ]]; then
+                    printf '%s' "$argument" > "$output_file"
+                    return
+                fi
+                if [[ "$argument" == "-k" ]]; then
+                    expect_keychain=1
+                fi
+            done
+        }
         subcommand="${1:-}"
         case "$subcommand" in
             find-identity)
@@ -53,18 +68,29 @@ case "$(basename "$0")" in
                 fi
                 ;;
             default-keychain)
-                echo "\"$HOME/Library/Keychains/login.keychain-db\""
+                keychain_path="${INSTALL_TEST_KEYCHAIN_PATH:-$HOME/Library/Keychains/login.keychain-db}"
+                printf '    "%s"\n' "$keychain_path"
                 ;;
             import)
+                shift
+                record_keychain_flag "$HOME/.translator-test-import-keychain" "$@"
                 touch "$HOME/.translator-test-cert-imported"
                 ;;
             add-trusted-cert)
+                shift
+                record_keychain_flag "$HOME/.translator-test-trust-keychain" "$@"
                 if [[ "${INSTALL_TEST_FAIL_TRUST:-0}" == 1 ]]; then
                     exit 1
                 fi
                 touch "$HOME/.translator-test-cert-trusted"
                 ;;
             delete-certificate)
+                shift
+                last_argument=""
+                for argument in "$@"; do
+                    last_argument="$argument"
+                done
+                printf '%s' "$last_argument" > "$HOME/.translator-test-delete-keychain"
                 touch "$HOME/.translator-test-cert-deleted"
                 rm -f "$HOME/.translator-test-cert-imported" "$HOME/.translator-test-cert-trusted"
                 ;;
@@ -117,14 +143,30 @@ done
 export HOME="$tmp/home" PATH="$tmp/bin:$PATH"
 app="$HOME/Applications/Translator.app"
 
-assert_signing_identity() {
-    local expected_identity="$1"
-    local actual_identity
-    actual_identity="$(cat "$HOME/.translator-test-signing-identity")"
-    if [[ "$actual_identity" != "$expected_identity" ]]; then
-        echo "FAIL: expected signing identity '$expected_identity', got: '$actual_identity'" >&2
+assert_file_exists() {
+    local expected_path="$1"
+    local failure_message="$2"
+    if [[ ! -f "$expected_path" ]]; then
+        echo "FAIL: $failure_message" >&2
         exit 1
     fi
+}
+
+assert_recorded_value() {
+    local record_path="$1"
+    local expected_value="$2"
+    local failure_label="$3"
+    assert_file_exists "$record_path" "$failure_label record file is missing"
+    local actual_value
+    actual_value="$(cat "$record_path")"
+    if [[ "$actual_value" != "$expected_value" ]]; then
+        echo "FAIL: expected $failure_label '$expected_value', got: '$actual_value'" >&2
+        exit 1
+    fi
+}
+
+assert_signing_identity() {
+    assert_recorded_value "$HOME/.translator-test-signing-identity" "$1" "signing identity"
 }
 
 assert_tcc_reset() {
@@ -138,7 +180,7 @@ printf 'old debug library' > "$app/Contents/MacOS/Translator.debug.dylib"
 printf '# designated => cdhash H"0000000000000000000000000000000000000000"\n' > "$app/Contents/MacOS/signing-requirement"
 
 bash "$tmp/project/scripts/install.sh" >/dev/null
-[[ -f "$app/Contents/MacOS/Translator" ]]
+assert_file_exists "$app/Contents/MacOS/Translator" 'installed app bundle must contain the Translator binary'
 if [[ -e "$app/Contents/MacOS/Translator.debug.dylib" ]]; then
     echo 'FAIL: updating retains a stale Debug library' >&2
     exit 1
@@ -146,7 +188,7 @@ fi
 echo 'PASS: update replaces the whole app bundle'
 
 assert_signing_identity "Translator Local Development"
-[[ -f "$HOME/.translator-test-cert-trusted" ]]
+assert_file_exists "$HOME/.translator-test-cert-trusted" 'first install must trust the generated local signing certificate'
 echo 'PASS: first install creates and trusts local signing certificate'
 
 assert_tcc_reset 'changing designated requirement from ad-hoc to certificate must reset stale Accessibility entry'
@@ -182,19 +224,39 @@ TRANSLATOR_SIGNING_IDENTITY="Custom Developer Identity" bash "$tmp/project/scrip
 assert_signing_identity "Custom Developer Identity"
 echo 'PASS: explicit TRANSLATOR_SIGNING_IDENTITY override is honored'
 
+spaced_keychain_path="/Volumes/Developer Data/Keychains/login.keychain-db"
+rm -f "$HOME/.translator-test-cert-trusted" "$HOME/.translator-test-cert-imported" \
+    "$HOME/.translator-test-cert-deleted" "$HOME/.translator-test-import-keychain" \
+    "$HOME/.translator-test-trust-keychain" "$HOME/.translator-test-delete-keychain"
+INSTALL_TEST_KEYCHAIN_PATH="$spaced_keychain_path" INSTALL_TEST_FAIL_TRUST=1 \
+    bash "$tmp/project/scripts/install.sh" >/dev/null 2>&1
+assert_signing_identity "-"
+assert_recorded_value "$HOME/.translator-test-import-keychain" "$spaced_keychain_path" "security import keychain path"
+assert_recorded_value "$HOME/.translator-test-trust-keychain" "$spaced_keychain_path" "security add-trusted-cert keychain path"
+assert_recorded_value "$HOME/.translator-test-delete-keychain" "$spaced_keychain_path" "security delete-certificate keychain path"
+echo 'PASS: Keychain paths with spaces are preserved when cleaning up an untrusted certificate'
+
+rm -f "$HOME/.translator-test-cert-trusted" "$HOME/.translator-test-cert-imported" \
+    "$HOME/.translator-test-import-keychain" "$HOME/.translator-test-trust-keychain"
+INSTALL_TEST_KEYCHAIN_PATH="$spaced_keychain_path" bash "$tmp/project/scripts/install.sh" >/dev/null
+assert_signing_identity "Translator Local Development"
+assert_recorded_value "$HOME/.translator-test-import-keychain" "$spaced_keychain_path" "security import keychain path"
+assert_recorded_value "$HOME/.translator-test-trust-keychain" "$spaced_keychain_path" "security add-trusted-cert keychain path"
+echo 'PASS: Keychain paths with spaces are preserved for certificate import and trust'
+
 printf 'existing install' > "$app/keep-me"
 if INSTALL_TEST_FAIL_BUILD=1 bash "$tmp/project/scripts/install.sh" >/dev/null 2>&1; then
     echo 'FAIL: build failure must stop installation' >&2
     exit 1
 fi
-[[ -f "$app/keep-me" ]]
+assert_file_exists "$app/keep-me" 'build failure must keep the existing app intact'
 echo 'PASS: build failure keeps the existing app'
 
 if INSTALL_TEST_FAIL_MOVE=1 bash "$tmp/project/scripts/install.sh" >/dev/null 2>&1; then
     echo 'FAIL: install failure must return an error' >&2
     exit 1
 fi
-[[ -f "$app/keep-me" ]]
+assert_file_exists "$app/keep-me" 'failed installation must restore the existing app'
 echo 'PASS: failed installation restores the existing app'
 
 rm -f "$HOME/.translator-test-pkill-log" "$HOME/.translator-test-open-log"
@@ -218,11 +280,13 @@ if [[ -e "$HOME/.translator-test-running" ]] \
 fi
 echo 'PASS: app started during build is stopped, updated, and reopened'
 
+printf 'existing install' > "$app/keep-me"
 mkdir "$HOME/Applications/.translator-install"
 printf 'another installer' > "$HOME/Applications/.translator-install/keep-lock"
 if bash "$tmp/project/scripts/install.sh" >/dev/null 2>&1; then
     echo 'FAIL: overlapping installation must be blocked' >&2
     exit 1
 fi
-[[ -f "$app/keep-me" && -f "$HOME/Applications/.translator-install/keep-lock" ]]
+assert_file_exists "$app/keep-me" 'existing install lock must keep the existing app untouched'
+assert_file_exists "$HOME/Applications/.translator-install/keep-lock" 'existing install lock directory must remain untouched'
 echo 'PASS: an existing install lock is respected'
