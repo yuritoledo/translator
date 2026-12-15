@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RecentTranslationsView: View {
     let entries: [TranslationRecord]
+    let targetLanguageNames: [String]
     let onSelect: (TranslationRecord) -> Void
     let onClear: () -> Void
 
@@ -19,7 +20,7 @@ struct RecentTranslationsView: View {
             if entries.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Your last five translations appear here.")
-                    Text("English → Portuguese · Other languages → English")
+                    Text("Targets: \(targetLanguageNames.joined(separator: " · "))")
                         .font(.caption)
                 }
                 .foregroundStyle(.secondary)

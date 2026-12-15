@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -105,6 +104,7 @@ private struct TypedPopupView: View {
     @State private var text = ""
     @State private var request: TypedRequest?
     @State private var history = TranslationHistory.shared
+    @State private var targetLanguages = TargetLanguages.shared
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -164,6 +164,7 @@ private struct TypedPopupView: View {
             } else {
                 RecentTranslationsView(
                     entries: history.entries,
+                    targetLanguageNames: targetLanguages.displayNames(),
                     onSelect: { entry in
                         text = entry.original
                         request = TypedRequest(
@@ -189,43 +190,20 @@ private struct TypedPopupView: View {
             editorFocused = true
         }
         .onExitCommand { StatusBar.shared.close() }
+        .background {
+            Button("") { SettingsWindow.show() }
+                .keyboardShortcut(",", modifiers: .command)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
     }
 }
 
 private struct SettingsMenu: View {
-    @AppStorage(PopupPosition.defaultsKey) private var position: PopupPosition = .pointer
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var loginError: String?
-
     var body: some View {
         Menu {
-            Picker("Selection popup position", selection: $position) {
-                ForEach(PopupPosition.allCases, id: \.self) { position in
-                    Text(position.label).tag(position)
-                }
-            }
-            Text("Selection bounds unavailable? Uses pointer.")
-            Divider()
-            Toggle("Launch at login", isOn: $launchAtLogin)
-                .onChange(of: launchAtLogin) { _, enabled in
-                    do {
-                        if enabled {
-                            try SMAppService.mainApp.register()
-                        } else {
-                            try SMAppService.mainApp.unregister()
-                        }
-                        loginError =
-                            SMAppService.mainApp.status == .requiresApproval
-                            ? "Approve Translator in System Settings → General → Login Items." : nil
-                    } catch {
-                        loginError = error.localizedDescription
-                    }
-                }
-            if let loginError { Text(loginError) }
-            Button("Accessibility settings…") {
-                NSWorkspace.shared.open(
-                    URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-            }
+            Button("Settings…") { SettingsWindow.show() }
+                .keyboardShortcut(",", modifiers: .command)
             ForEach(Hotkey.Shortcut.allCases, id: \.self) { shortcut in
                 if let status = Hotkey.failures[shortcut] {
                     Text(

@@ -85,6 +85,7 @@ struct SystemOriginFocusTarget: OriginFocusTarget {
     func restoreFocus() {
         guard !application.isTerminated else { return }
 
+        NSApp.yieldActivation(to: application)
         application.activate()
 
         if let focusedWindow {

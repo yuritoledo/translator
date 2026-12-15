@@ -9,6 +9,10 @@ enum Translator {
 
     static func run() async {
         guard !capturing else { return }
+        if Popup.isShown {
+            Popup.close(restoreFocus: true)
+            return
+        }
         capturing = true
         defer { capturing = false }
         OriginFocus.shared.capture()
@@ -39,7 +43,7 @@ enum Translator {
                 == text.trimmingCharacters(in: .whitespacesAndNewlines) ? replacement : nil)
     }
 
-    static func content(for text: String) -> PopupContent {
+    static func content(for text: String, targetLanguages: TargetLanguages = .shared) -> PopupContent {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .message("Enter a sentence to translate.")
         }
@@ -47,7 +51,7 @@ enum Translator {
             return .message("Cannot detect the language. Try a longer sentence.")
         }
         let source = Locale.Language(identifier: detected.rawValue)
-        let target = Locale.Language(identifier: detected == .english ? "pt" : "en")
+        let target = targetLanguages.initialTarget(for: source)
         return .request(text: text, source: source, target: target)
     }
 }

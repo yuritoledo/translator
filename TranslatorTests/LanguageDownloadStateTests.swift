@@ -12,6 +12,10 @@ private struct DelayedAvailabilityChecker: LanguageAvailabilityChecking {
     func isLanguageInstalled(_ language: Locale.Language) async -> Bool {
         language.minimalIdentifier == "en"
     }
+
+    func supportedLanguages() async -> [Locale.Language] {
+        return []
+    }
 }
 
 final class LanguageDownloadStateTests: XCTestCase {

@@ -189,4 +189,19 @@ final class OriginFocusTests: XCTestCase {
         Popup.close()
         XCTAssertEqual(externalTarget.restoreCount, 1)
     }
+
+    @MainActor func testSelectionTriggerTogglesOpenPopupClosedAndRestoresOriginFocus() async {
+        defer { resetOriginFocus() }
+        let externalTarget = FakeOriginFocusTarget(identifier: "com.apple.Safari")
+        OriginFocus.shared.targetProvider = { return externalTarget }
+
+        Popup.show(.message("Selection translation"))
+        XCTAssertTrue(Popup.isShown)
+
+        await Translator.run()
+
+        XCTAssertFalse(Popup.isShown)
+        XCTAssertEqual(externalTarget.restoreCount, 1)
+        XCTAssertNil(OriginFocus.shared.savedTarget)
+    }
 }

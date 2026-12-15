@@ -115,7 +115,10 @@ enum Popup {
     static func speak(_ text: String, _ language: Locale.Language) {
         synth.stopSpeaking(at: .immediate)
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: language.minimalIdentifier)
+        let canonicalIdentifier = TargetLanguages.identifier(for: language)
+        utterance.voice =
+            AVSpeechSynthesisVoice(language: canonicalIdentifier)
+            ?? AVSpeechSynthesisVoice(language: language.minimalIdentifier)
         synth.speak(utterance)
     }
 }
@@ -159,12 +162,14 @@ struct TranslationView: View {
     private let isPopup: Bool
     private let replacement: SelectionReplacement?
     private let availabilityChecker: LanguageAvailabilityChecking
+    private let targetLanguages: TargetLanguages
 
     init(
         text: String, source: Locale.Language, target: Locale.Language,
         cachedTranslation: String? = nil, isPopup: Bool = false,
         replacement: SelectionReplacement? = nil,
-        availabilityChecker: LanguageAvailabilityChecking = SystemLanguageAvailabilityChecker()
+        availabilityChecker: LanguageAvailabilityChecking = SystemLanguageAvailabilityChecker(),
+        targetLanguages: TargetLanguages = .shared
     ) {
         self.isPopup = isPopup
         self.replacement = replacement
@@ -176,13 +181,19 @@ struct TranslationView: View {
         _busy = State(initialValue: !hasCache)
         _configuration = State(initialValue: hasCache ? nil : .init(source: source, target: target))
         self.availabilityChecker = availabilityChecker
+        self.targetLanguages = targetLanguages
+    }
+
+    private var nextSwapTarget: Locale.Language? {
+        let candidateTarget = targetLanguages.nextTarget(after: target, source: source)
+        return candidateTarget
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 HStack(spacing: 4) {
-                    Text(name(source))
+                    Text(sourceName(source))
                     if downloadState.isSourceDownloading {
                         ProgressView()
                             .controlSize(.small)
@@ -190,7 +201,7 @@ struct TranslationView: View {
                 }
                 Text("→")
                 HStack(spacing: 4) {
-                    Text(name(target))
+                    Text(TargetLanguages.displayName(for: target))
                     if downloadState.isTargetDownloading {
                         ProgressView()
                             .controlSize(.small)
@@ -216,18 +227,20 @@ struct TranslationView: View {
                 }
                 .keyboardShortcut("c", modifiers: .command)
                 .help("Copy translation (⌘C)")
+                .disabled(busy || translated.isEmpty)
                 Button("Speak", systemImage: "speaker.wave.2") { Popup.speak(translated, target) }
+                    .disabled(busy || translated.isEmpty)
                 Spacer()
                 Button("Swap", systemImage: "arrow.left.arrow.right") {
-                    text = translated
-                    let previousSource = source
-                    source = target
-                    target = previousSource
+                    guard let nextTarget = nextSwapTarget else { return }
+                    target = nextTarget
                     translated = ""
+                    error = nil
                     busy = true
                     configuration = .init(source: source, target: target)
                 }
-            }.disabled(busy || translated.isEmpty)
+                .disabled(busy || nextSwapTarget == nil)
+            }
 
             if isPopup, let replacement {
                 HStack {
@@ -263,7 +276,8 @@ struct TranslationView: View {
                 error = nil
                 TranslationHistory.shared.add(
                     original: text, translation: response.targetText,
-                    sourceLanguage: source.minimalIdentifier, targetLanguage: target.minimalIdentifier)
+                    sourceLanguage: source.minimalIdentifier,
+                    targetLanguage: TargetLanguages.identifier(for: target))
             } catch {
                 guard !Task.isCancelled else { return }
                 self.error = "Translation failed: \(error.localizedDescription). Try translating again."
@@ -272,7 +286,7 @@ struct TranslationView: View {
         }
     }
 
-    private func name(_ language: Locale.Language) -> String {
+    private func sourceName(_ language: Locale.Language) -> String {
         let identifier = language.minimalIdentifier
         let localizedName = Locale.current.localizedString(forIdentifier: identifier)
         let resolvedName = localizedName ?? identifier

@@ -12,8 +12,8 @@
 - Replacement uses Accessibility selected-text support. If the app does not support it or the Selection changes, use Copy instead.
 - **⌥⇧T:** open or close the typed popup under the menu bar icon.
 - **⌘Return:** translate typed or pasted text.
-- English translates to Portuguese. Other detected languages translate to English.
-- Copy the result, speak it aloud, or swap the translation direction.
+- **Source Language** is detected automatically. **Target Languages** default to English and Portuguese and can be customized and reordered in **Settings…** (`⌘,`).
+- Copy the result, speak it aloud, or click **Swap** to cycle through your other configured **Target Languages** for the same **Selection**.
 - Choose the selection popup position: **At pointer** or **Below selected text**.
 - Reopen the last **five successful translations** from the typed popup, newest first.
 - Click a history entry to see its saved result without translating again.
@@ -72,7 +72,7 @@ bash scripts/install.sh
 - Retry the shortcut. Restart Translator if macOS does not apply the permission immediately.
 - Typed translation does not require Accessibility access.
 - Escape or a click outside closes the popup.
-- Use the gear menu to set popup position, enable launch at login, or quit.
+- Open **Settings…** (`⌘,`) from the gear menu to manage **Target Languages**, popup position, launch at login, and Accessibility settings, or quit from the gear menu.
 - If login launch requires approval, check **System Settings → General → Login Items**.
 
 ## Update or uninstall
@@ -113,7 +113,7 @@ defaults delete co.yuritoledo.translator
 
 ## Known limitations
 
-- Language direction is fixed. There is no language picker yet.
+- Source language is detected automatically; there is no manual source language picker yet.
 - Short text can be hard to identify. Try a full sentence.
 - Apple does not support every language pair. Unsupported pairs or declined downloads show an error.
 - Password fields and apps that do not support copying cannot provide selected text.
@@ -164,5 +164,6 @@ make lint
 - Bundle identifier: `co.yuritoledo.translator`.
 - [Domain glossary](GLOSSARY.md).
 - [On-device translation and capture decision](docs/adr/0001-on-device-engine-outside-app-store.md).
+- [Multi-target languages and Swap cycling decision](docs/adr/0002-multi-target-languages-and-swap-cycling.md).
 - [Local signing and Accessibility permissions](docs/local-signing.md).
 - [MIT license](LICENSE).
