@@ -6,6 +6,7 @@ import XCTest
 
 struct MockLanguageAvailabilityChecker: LanguageAvailabilityChecking {
     var installedLanguages: Set<String>
+    var availableLanguages: [Locale.Language] = []
 
     func isLanguageInstalled(_ language: Locale.Language) async -> Bool {
         let identifier = language.minimalIdentifier
@@ -18,6 +19,10 @@ struct MockLanguageAvailabilityChecker: LanguageAvailabilityChecking {
         let targetInstalled = await isLanguageInstalled(target)
         let bothInstalled = sourceInstalled && targetInstalled
         return bothInstalled
+    }
+
+    func supportedLanguages() async -> [Locale.Language] {
+        return availableLanguages
     }
 }
 
@@ -65,24 +70,79 @@ final class TranslatorTests: XCTestCase {
         XCTAssertNotEqual(Hotkey.Shortcut.selection.rawValue, Hotkey.Shortcut.typed.rawValue)
     }
 
-    @MainActor func testTypedEnglishUsesPortugueseTarget() {
-        guard
-            case .request(let text, let source, let target) = Translator.content(for: "This sentence is safe to copy.")
-        else {
-            return XCTFail("Expected a translation request")
+    @MainActor private func withIsolatedTargetLanguages(
+        identifiers: [String]? = nil,
+        body: (TargetLanguages) -> Void
+    ) {
+        let suiteName = "TranslatorTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        if let identifiers {
+            defaults.set(identifiers, forKey: TargetLanguages.defaultsKey)
         }
-        XCTAssertEqual(text, "This sentence is safe to copy.")
-        XCTAssertEqual(source.languageCode?.identifier, "en")
-        XCTAssertEqual(target.languageCode?.identifier, "pt")
+        let targetLanguages = TargetLanguages(defaults: defaults)
+        body(targetLanguages)
+    }
+
+    @MainActor func testTypedEnglishUsesPortugueseTarget() {
+        withIsolatedTargetLanguages { targetLanguages in
+            guard
+                case .request(let text, let source, let target) = Translator.content(
+                    for: "This sentence is safe to copy.",
+                    targetLanguages: targetLanguages
+                )
+            else {
+                XCTFail("Expected a translation request")
+                return
+            }
+            XCTAssertEqual(text, "This sentence is safe to copy.")
+            XCTAssertEqual(source.languageCode?.identifier, "en")
+            XCTAssertEqual(target.languageCode?.identifier, "pt")
+        }
     }
 
     @MainActor func testTypedPortugueseUsesEnglishTarget() {
-        guard case .request(_, let source, let target) = Translator.content(for: "Esta frase é segura para copiar.")
-        else {
-            return XCTFail("Expected a translation request")
+        withIsolatedTargetLanguages { targetLanguages in
+            guard
+                case .request(_, let source, let target) = Translator.content(
+                    for: "Esta frase é segura para copiar.",
+                    targetLanguages: targetLanguages
+                )
+            else {
+                XCTFail("Expected a translation request")
+                return
+            }
+            XCTAssertEqual(source.languageCode?.identifier, "pt")
+            XCTAssertEqual(target.languageCode?.identifier, "en")
         }
-        XCTAssertEqual(source.languageCode?.identifier, "pt")
-        XCTAssertEqual(target.languageCode?.identifier, "en")
+    }
+
+    @MainActor func testCustomTargetPrioritySelectsFirstNonSourceTarget() {
+        withIsolatedTargetLanguages(identifiers: ["pt-BR", "en-US", "de-DE"]) { targetLanguages in
+            guard
+                case .request(_, let germanSource, let germanTarget) = Translator.content(
+                    for: "Dieser Satz ist sicher zum Kopieren.",
+                    targetLanguages: targetLanguages
+                )
+            else {
+                XCTFail("Expected a translation request for German")
+                return
+            }
+            XCTAssertEqual(germanSource.languageCode?.identifier, "de")
+            XCTAssertEqual(TargetLanguages.identifier(for: germanTarget), "pt-BR")
+
+            guard
+                case .request(_, let portugueseSource, let portugueseTarget) = Translator.content(
+                    for: "Esta frase é segura para copiar.",
+                    targetLanguages: targetLanguages
+                )
+            else {
+                XCTFail("Expected a translation request for Portuguese")
+                return
+            }
+            XCTAssertEqual(portugueseSource.languageCode?.identifier, "pt")
+            XCTAssertEqual(TargetLanguages.identifier(for: portugueseTarget), "en-US")
+        }
     }
 
     @MainActor func testBlankInputDoesNotStartTranslation() {
@@ -177,5 +237,13 @@ final class TranslatorTests: XCTestCase {
     }
     func testTranslationSymbolExists() {
         XCTAssertNotNil(NSImage(systemSymbolName: "translate", accessibilityDescription: "Translator"))
+    }
+
+    @MainActor func testSettingsWindowOpensAndCloses() {
+        SettingsWindow.show()
+        defer { SettingsWindow.close() }
+        XCTAssertTrue(SettingsWindow.isShown)
+        SettingsWindow.close()
+        XCTAssertFalse(SettingsWindow.isShown)
     }
 }
